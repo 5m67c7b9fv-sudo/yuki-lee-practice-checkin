@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <meta http-equiv="Pragma" content="no-cache" />
 <meta http-equiv="Expires" content="0" />
-<meta name="build-version" content="v2026-12-20f" />
+<meta name="build-version" content="v2026-12-20g" />
 <link rel="icon" href="data:," />
 <title>練琴打卡紀錄</title>
 <meta property="og:title" content="練琴打卡紀錄" />
@@ -843,7 +843,7 @@
           <img class="share-preview" id="sharePreview" alt="紀錄卡大圖，長按可以儲存到照片" />
           <p class="share-longpress">👆 長按上面這張大圖，選「儲存影像」</p>
         </div>
-        <p class="version-mark">版本 v2026-12-20f</p>
+        <p class="version-mark">版本 v2026-12-20g</p>
       </div>
     </section>
 
@@ -900,7 +900,7 @@
   <footer>
     <div class="brand">Yuki Lee</div>
     每週重新挑戰，松鼠貼紙一週一週集起來。
-    <p class="version-mark">版本 v2026-12-20f</p>
+    <p class="version-mark">版本 v2026-12-20g</p>
   </footer>
 </div>
 
@@ -1372,7 +1372,11 @@
   }
 
   function drawRecordCanvas(){
-    var W = 1080, H = 1460;
+    /* Tall enough that the bow on the top border and the
+       "Yuki Lee・松鼠貼紙收集冊" footer both sit fully inside the
+       card with margin — at 1460 the bow top and the footer were
+       cropped off the shared PNG. */
+    var W = 1080, H = 1620;
     var canvas = document.createElement("canvas");
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext("2d");
@@ -1390,11 +1394,16 @@
         ctx.fill();
       }
     }
-    rr(ctx, 30, 38, W - 60, H - 76, 56);
+    /* card inset leaves 86px above the top border for the bow
+       (which rises ~33px above it) and 40px below the bottom */
+    rr(ctx, 30, 98, W - 60, H - 126, 56);
     ctx.fillStyle = "rgba(33,48,79,.14)"; ctx.fill();
-    rr(ctx, 30, 26, W - 60, H - 76, 56);
+    rr(ctx, 30, 86, W - 60, H - 126, 56);
     ctx.fillStyle = "#FFF9F0"; ctx.fill();
     ctx.lineWidth = 6; ctx.strokeStyle = INK; ctx.stroke();
+    /* everything below is drawn in the original coordinate space,
+       shifted down 60px to match the lower card top */
+    ctx.translate(0, 60);
 
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
 
@@ -1439,7 +1448,7 @@
     drawContain(ctx, girlImg, W - 268, 62, 190, 212);
     ctx.fillStyle = "#96402F";
     ctx.font = font(900, 40);
-    ctx.fillText("練 習 紀 錄 卡", W / 2, 104);
+    ctx.fillText("練 琴 紀 錄 卡", W / 2, 104);
     var name = state.name || "（未填名字）";
     var nameSize = 96;
     ctx.font = font(900, nameSize);
@@ -1552,7 +1561,7 @@
 
   /* ---------- pre-generated record-card PNG ----------
      iOS (especially in-app browsers) only opens the share sheet while
-     the tap is still "active". Drawing a 1080x1460 canvas and encoding
+     the tap is still "active". Drawing a 1080x1620 canvas and encoding
      the PNG inside the click handler can lose that activation, so the
      PNG is generated ahead of time whenever the name/record changes and
      cached; the click handler then calls navigator.share({files})
