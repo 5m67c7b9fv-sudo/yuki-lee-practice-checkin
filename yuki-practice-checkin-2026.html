@@ -7,8 +7,8 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <meta http-equiv="Pragma" content="no-cache" />
 <meta http-equiv="Expires" content="0" />
-<meta name="build-version" content="v2026-12-26s" />
-<!-- Auto-update (v2026-12-26s): parents open this page from a home-screen
+<meta name="build-version" content="v2026-12-26t" />
+<!-- Auto-update (v2026-12-26t): parents open this page from a home-screen
      shortcut, and iOS can keep serving the copy it cached when the
      shortcut was made, so a new upload may never appear. From this
      version on, the page checks for itself: on open (and again when
@@ -86,7 +86,7 @@
   });
 })();
 </script>
-<!-- Background music (v2026-12-26s): ONE player, two ways to feed it.
+<!-- Background music (v2026-12-26t): ONE player, two ways to feed it.
      Track: Christmas song supplied by Yuki (leberch-christmas-440431.mp3),
      trimmed to 96s, re-encoded 44.1kHz/80kbps mp3 (960KB, half the
      old size); its level is baked into the file at 20% of the
@@ -118,10 +118,18 @@
      if blocked, a tap anywhere starts it (capture pointerdown +
      touchend + click registered here in <head>, play() called
      synchronously inside the gesture, retried on every tap until
-     really audible). Nothing pauses or mutes the music except
-     the user tapping the music button while it plays; if the
-     system pauses it, it resumes on visibility/pageshow while
-     still wanted. The label is honest and diagnostic: 點一下開始
+     really audible). Leaving the app pauses it: pagehide,
+     visibilitychange to hidden, window blur and page freeze all
+     pause the one player (and suspend the WebAudio fallback), so
+     closing or switching away from the software stops the music
+     instead of it playing on in the background. It resumes on
+     return (visible / focus / pageshow / resume) only if it was
+     actually playing when the user left and was not manually
+     switched off; if the browser blocks that resume, the label
+     goes back to 點一下開始播放 and the next tap anywhere starts
+     it. Music that had never started does not start by itself
+     just because the user came back. The label is honest and
+     diagnostic: 點一下開始
      播放 until audible, 播放中 only while audible, 已關閉 only
      after manual off, and if playback fails the label shows the
      error name so a screenshot tells us why. -->
@@ -172,6 +180,8 @@
     el: el,
     on: true,        /* wanted state: ON at every load */
     userOff: false,  /* true only after the user switches it off */
+    away: false,     /* true while the app is hidden/unfocused */
+    resumeOnReturn: false, /* was playing when the user left */
     started: false,  /* true only while really audible */
     error: "",       /* last failure name, shown on the button */
     onUpdate: null,  /* set by the button wiring in <body> */
@@ -180,8 +190,12 @@
       return !el.paused && !el.muted && !el.ended && el.readyState >= 2;
     },
     start: function(){
-      if (!bgm.on || bgm.userOff || bgm.isAudible()) return;
-      if (triedFallback && wa.buffer){ waStart(); notify(); return; }
+      if (!bgm.on || bgm.userOff || bgm.away || document.hidden ||
+          bgm.isAudible()) return;
+      if (triedFallback){
+        if (wa.buffer) waStart(); else waLoadAndStart();
+        notify(); return;
+      }
       el.muted = false;
       try { el.volume = 1; } catch(e){}
       if (el.paused && !bgm._pending){
@@ -201,6 +215,7 @@
       notify();
     },
     stop: function(){ /* manual off only; nothing else calls this */
+      bgm.resumeOnReturn = false;
       try { el.pause(); } catch(e){}
       waStop();
       notify();
@@ -211,9 +226,15 @@
     var name = (err && err.name) || "Error";
     /* NotAllowedError just means autoplay is blocked and no tap
        has happened yet -- the next tap retries, no fallback, and
-       the label stays 點一下開始播放. Anything else means this
-       browser cannot play the <audio> src: try WebAudio once. */
-    if (name === "NotAllowedError") return;
+       the label stays 點一下開始播放. AbortError means our own
+       pause (leaving the app / manual off) interrupted a pending
+       play() -- also not a failure, and it must never trigger
+       the fallback, or music would start in the background.
+       Anything else means this browser cannot play the <audio>
+       src: try WebAudio once, but only while the app is in
+       front; while away the retry waits for the return. */
+    if (name === "NotAllowedError" || name === "AbortError") return;
+    if (bgm.away || document.hidden) return;
     bgm.error = name;
     if (!triedFallback){
       triedFallback = true;
@@ -228,7 +249,8 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) throw new Error("NoAudioContext");
       if (!wa.ctx) wa.ctx = new AC();
-      if (wa.ctx.state === "suspended") wa.ctx.resume();
+      if (wa.ctx.state === "suspended" && !bgm.away && !document.hidden)
+        wa.ctx.resume();
     } catch(e){
       wa.loading = false;
       bgm.error = (e && e.name) || "AudioContextError";
@@ -252,7 +274,8 @@
       wa.loading = false;
       wa.buffer = decoded;
       bgm.error = "";
-      if (bgm.on && !bgm.userOff) waStart();
+      if (bgm.on && !bgm.userOff && !bgm.away && !document.hidden)
+        waStart();
       notify();
     }).catch(function(err){
       wa.loading = false;
@@ -302,27 +325,57 @@
        but the label keeps the code for diagnosis. */
     bgm.error = "MediaError" + code;
     triedFallback = true;
-    if (bgm.on && !bgm.userOff) waLoadAndStart();
+    if (bgm.on && !bgm.userOff && !bgm.away && !document.hidden)
+      waLoadAndStart();
     notify();
   }, true);
   /* loop=true should prevent "ended"; if a browser fires it anyway,
      restart from the top while the music is still wanted */
   el.addEventListener("ended", function(){
-    if (bgm.on && !bgm.userOff){
+    if (bgm.on && !bgm.userOff && !bgm.away && !document.hidden){
       try { el.currentTime = 0; } catch(e){}
       bgm.start();
     }
     notify();
   });
 
-  /* resume after tab switch / interruption, unless switched off */
+  /* Leaving the app stops the music; coming back resumes it
+     only if it was actually playing when the user left and was
+     not manually switched off. pauseForAway is idempotent --
+     blur, hidden and pagehide often fire together for one exit,
+     and the later calls must not clear resumeOnReturn. */
+  function pauseForAway(){
+    var wasPlaying = bgm.isAudible() || !el.paused || wa.playing ||
+                     !!bgm._pending;
+    if (wasPlaying && bgm.on && !bgm.userOff)
+      bgm.resumeOnReturn = true;
+    bgm.away = true;
+    try { el.pause(); } catch(e){}
+    waStop();
+    if (wa.ctx && wa.ctx.state === "running"){
+      try { wa.ctx.suspend(); } catch(e){}
+    }
+    notify();
+  }
   function resumeIfWanted(){
+    if (document.hidden) return; /* visible/focus will follow */
+    bgm.away = false;
+    if (!bgm.resumeOnReturn){ notify(); return; }
+    bgm.resumeOnReturn = false;
+    /* if this resume is blocked (NotAllowedError) the label
+       shows 點一下開始播放 and the next tap anywhere starts it */
     if (bgm.on && !bgm.userOff && !bgm.isAudible()) bgm.start();
+    else notify();
   }
   document.addEventListener("visibilitychange", function(){
-    if (!document.hidden) resumeIfWanted();
+    if (document.hidden) pauseForAway(); else resumeIfWanted();
   });
+  window.addEventListener("pagehide", pauseForAway);
   window.addEventListener("pageshow", resumeIfWanted);
+  window.addEventListener("blur", pauseForAway);
+  window.addEventListener("focus", resumeIfWanted);
+  document.addEventListener("freeze", pauseForAway);
+  document.addEventListener("resume", resumeIfWanted);
 
   /* tap anywhere starts it (autoplay blocked / system-paused).
      Capture phase, registered in <head> before every other
@@ -333,6 +386,9 @@
      start() no-ops while audible or manually switched off.
      The music button itself is left to its own toggle handler. */
   function tapStart(e){
+    if (document.hidden) return;
+    bgm.away = false;
+    bgm.resumeOnReturn = false;
     if (!bgm.on || bgm.userOff || bgm.isAudible()) return;
     if (e.target && e.target.closest && e.target.closest("#bgmBtn")) return;
     bgm.start();
@@ -2289,7 +2345,7 @@
           <img class="share-preview" id="sharePreview" alt="紀錄卡大圖，長按可以儲存到照片" />
           <p class="share-longpress">👆 長按上面這張大圖，選「儲存影像」</p>
         </div>
-        <p class="version-mark">版本 v2026-12-26s</p>
+        <p class="version-mark">版本 v2026-12-26t</p>
       </div>
     </section>
 
@@ -2446,7 +2502,7 @@
   <footer>
     <div class="brand">Yuki Lee</div>
     每週重新挑戰，松鼠貼紙一週一週集起來。
-    <p class="version-mark">版本 v2026-12-26s</p>
+    <p class="version-mark">版本 v2026-12-26t</p>
   </footer>
 </div>
 
@@ -5712,7 +5768,7 @@
     ensureAudio();
     [523, 659, 784, 1046].forEach(function(f, i){ tone(f, i * .13, .3, .13); });
   }
-  /* ---------- background music button (v2026-12-26s) ----------
+  /* ---------- background music button (v2026-12-26t) ----------
      The one and only music engine lives in the earliest <script>
      in <head> (see there). This is only
      the toggle wiring, registered exactly once: default ON every
