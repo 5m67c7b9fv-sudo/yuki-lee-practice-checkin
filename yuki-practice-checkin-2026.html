@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <meta http-equiv="Pragma" content="no-cache" />
 <meta http-equiv="Expires" content="0" />
-<meta name="build-version" content="v2026-12-26u" />
+<meta name="build-version" content="v2026-12-28a" />
 <!-- Auto-update (v2026-12-26t): parents open this page from a home-screen
      shortcut, and iOS can keep serving the copy it cached when the
      shortcut was made, so a new upload may never appear. From this
@@ -902,7 +902,7 @@
   .record-kicker{font-weight:900;color:#96402F;font-size:15px;letter-spacing:.18em}
   .record-name{font-size:33px;font-weight:900;line-height:1.25;word-break:break-word}
   .record-date{color:#75655A;font-weight:700;font-size:14.5px}
-  .record-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:14px 0}
+  .record-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
   .record-stat{background:#fff;border:2.5px solid #F0DEC8;border-radius:16px;padding:8px 4px;text-align:center}
   .record-stat .v{font-size:31px;font-weight:800;line-height:1.15}
   .record-stat .v small{font-size:.52em;font-weight:900}
@@ -2306,6 +2306,7 @@
         </div>
         <div class="record-stats">
           <div class="record-stat"><div class="v num"><span id="recordDayCount">0</span><small> 天</small></div><div class="k">這週練琴</div></div>
+          <div class="record-stat"><div class="v num"><span id="recordAvgMinutes">0</span><small> 分鐘</small></div><div class="k">平均每次</div></div>
           <div class="record-stat" id="recordStickerStat"><div class="v num"><span id="recordStickers">0</span><small> 隻</small></div><div class="k">松鼠貼紙</div></div>
         </div>
         <div class="record-badge" id="recordBadge" hidden><span class="rb-medal" aria-hidden="true">★</span><span>七天全勤徽章</span><span class="rb-item" id="recordBadgeItem" role="img" hidden></span><span class="rb-medal" aria-hidden="true">★</span></div>
@@ -2348,7 +2349,7 @@
           <img class="share-preview" id="sharePreview" alt="紀錄卡大圖，長按可以儲存到照片" />
           <p class="share-longpress">👆 長按上面這張大圖，選「儲存影像」</p>
         </div>
-        <p class="version-mark">版本 v2026-12-26u</p>
+        <p class="version-mark">版本 v2026-12-28a</p>
       </div>
     </section>
 
@@ -2505,7 +2506,7 @@
   <footer>
     <div class="brand">Yuki Lee</div>
     每週重新挑戰，松鼠貼紙一週一週集起來。
-    <p class="version-mark">版本 v2026-12-26u</p>
+    <p class="version-mark">版本 v2026-12-28a</p>
   </footer>
 </div>
 
@@ -3967,6 +3968,13 @@
     return "七天全勤徽章到手！開金色寶箱抽裝扮、玩七天限定鋼琴遊戲，再記得下載紀錄卡留念！";
   }
 
+  function weekAvgMinutes(days){
+    if (!days) return 0;
+    var sum = 0;
+    for (var i = 0; i < days; i++) sum += state.dayMinutes[i] || 0;
+    return Math.round(sum / days);
+  }
+
   function render(){
     var days = state.days, stickers = stickersFor(days);
     $("speechText").textContent = speechFor(days);
@@ -4016,6 +4024,8 @@
     recordNameEl.textContent = state.name || "請先填名字";
     recordNameEl.classList.toggle("empty", !state.name);
     $("recordDayCount").textContent = days;
+    /* 平均每次分鐘 = 這週總分鐘 ÷ 練琴天數（四捨五入），不顯示總分鐘 */
+    $("recordAvgMinutes").textContent = weekAvgMinutes(days);
     $("recordStickers").textContent = stickers;
     recordDayTiles.forEach(function(tile, idx){
       var practiced = idx < days;
@@ -5429,13 +5439,14 @@
     ctx.fillStyle = MUTED;
     ctx.fillText(dateStr, W / 2, 248);
 
-    /* two stats */
+    /* three stats: days, average minutes per practice, stickers */
     var stats = [
       { v: String(days), unit: " 天", k: "這週練琴" },
+      { v: String(weekAvgMinutes(days)), unit: " 分鐘", k: "平均每次" },
       { v: String(stickers), unit: " 隻", k: "松鼠貼紙" }
     ];
     var pad = 78, gap = 24;
-    var sw = (W - pad * 2 - gap) / 2, sy = 300, sh = 162;
+    var sw = (W - pad * 2 - gap * 2) / 3, sy = 300, sh = 162;
     stats.forEach(function(s, i){
       var x = pad + i * (sw + gap);
       rr(ctx, x, sy, sw, sh, 36);
@@ -6268,7 +6279,9 @@
         }
       }
     });
-    return { days: days, minutes: minutes, byDay: byDay };
+    /* 平均每次分鐘 = 當月總分鐘 ÷ 練琴天數（四捨五入）；畫面只顯示平均，不顯示總分鐘。 */
+    return { days: days, minutes: minutes,
+             avg: days > 0 ? Math.round(minutes / days) : 0, byDay: byDay };
   }
   function isCurrentMonth(y, m){
     return y === _today.getFullYear() && m === _today.getMonth();
@@ -6315,7 +6328,7 @@
     $("calSummary").innerHTML =
       (cur ? "本月共練 " : "這個月共練 ") + stats.days + " 天" +
       '<span class="cal-sub">' + (stats.days > 0
-        ? "共 " + stats.minutes + " 分鐘，章蓋好蓋滿！"
+        ? "平均每次 " + stats.avg + " 分鐘，章蓋好蓋滿！"
         : "練完打卡，就會蓋上松鼠章！") + "</span>";
     $("certPreviewText").textContent = cur ? "看本月獎狀" : "看" + (m + 1) + "月獎狀";
 
@@ -6452,7 +6465,8 @@
     ctx.textAlign = "center";
     ctx.font = font(900, 42);
     ctx.fillStyle = MUTED;
-    ctx.fillText("總共 " + stats.minutes + " 分鐘", W / 2, 682);
+    ctx.fillText(stats.days > 0 ? "平均每次約 " + stats.avg + " 分鐘"
+      : "還沒有打卡紀錄", W / 2, 682);
 
     /* month calendar grid: weekday header, then one cell per date;
        practiced dates get a big squirrel stamp, like the page */
@@ -6598,7 +6612,8 @@
     nameEl.classList.toggle("empty", !state.name);
     $("certMonth").textContent = y + " 年 " + (m + 1) + " 月";
     $("certDayCount").textContent = stats.days;
-    $("certMinutes").textContent = "總共 " + stats.minutes + " 分鐘";
+    $("certMinutes").textContent = stats.days > 0
+      ? "平均每次約 " + stats.avg + " 分鐘" : "還沒有打卡紀錄";
     $("certPraise").textContent = certPraise(stats.days);
     $("certCal").innerHTML =
       '<div class="cal-weekdays" aria-hidden="true"><span class="sun">日</span>' +
