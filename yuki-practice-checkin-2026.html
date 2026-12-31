@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <meta http-equiv="Pragma" content="no-cache" />
 <meta http-equiv="Expires" content="0" />
-<meta name="build-version" content="v2026-12-28a" />
+<meta name="build-version" content="v2026-12-31a" />
 <!-- Auto-update (v2026-12-26t): parents open this page from a home-screen
      shortcut, and iOS can keep serving the copy it cached when the
      shortcut was made, so a new upload may never appear. From this
@@ -2349,7 +2349,7 @@
           <img class="share-preview" id="sharePreview" alt="紀錄卡大圖，長按可以儲存到照片" />
           <p class="share-longpress">👆 長按上面這張大圖，選「儲存影像」</p>
         </div>
-        <p class="version-mark">版本 v2026-12-28a</p>
+        <p class="version-mark">版本 v2026-12-31a</p>
       </div>
     </section>
 
@@ -2506,7 +2506,7 @@
   <footer>
     <div class="brand">Yuki Lee</div>
     每週重新挑戰，松鼠貼紙一週一週集起來。
-    <p class="version-mark">版本 v2026-12-28a</p>
+    <p class="version-mark">版本 v2026-12-31a</p>
   </footer>
 </div>
 
@@ -5276,9 +5276,34 @@
   });
 
   /* ---------- share record card as a PNG (all on-device) ---------- */
-  var girlImg = new Image(), boyImg = new Image();
-  girlImg.src = GIRL_SQUIRREL_SRC;
-  boyImg.src = BOY_SQUIRREL_SRC;
+  /* Draw the hero <img> elements themselves, not fresh Image() copies
+     of their src. In the exported parent file the src is a huge
+     data: URI; on iPhone Safari a fresh off-page copy can report
+     complete with a natural size before its pixels are decoded, and
+     drawImage then silently draws nothing -- the downloaded
+     certificate came out with empty pastel stamp circles and no
+     header squirrels, and that blank PNG stayed cached. The hero
+     squirrels are on screen, so they are decoded; decode() below
+     also gates PNG generation until both are ready to draw. */
+  var girlImg = heroGirlImg || new Image(), boyImg = heroBoyImg || new Image();
+  if (!heroGirlImg) girlImg.src = GIRL_SQUIRREL_SRC;
+  if (!heroBoyImg) boyImg.src = BOY_SQUIRREL_SRC;
+  var squirrelDecoded = !(girlImg.decode && boyImg.decode);
+  function markSquirrelsDecoded(){
+    if (squirrelDecoded) return;
+    squirrelDecoded = true;
+    scheduleRecordCache(true);
+    /* a certificate cached before decoding would be blank: drop it
+       and regenerate if the certificate is open */
+    certFile = null; certKey = null;
+    if (!$("certDialog").hidden) prepareCertFile();
+  }
+  if (!squirrelDecoded){
+    try {
+      Promise.all([girlImg.decode(), boyImg.decode()])
+        .then(markSquirrelsDecoded, markSquirrelsDecoded);
+    } catch(e){ squirrelDecoded = true; }
+  }
 
   function requireName(statusEl, action){
     if (state.name) return true;
@@ -5576,7 +5601,10 @@
                            dressup.equipped]);
   }
   function recordImagesLoaded(){
-    return !!(girlImg.complete && boyImg.complete &&
+    /* complete + natural size is not enough on iPhone Safari: the
+       pixels must be decoded too, or drawImage draws nothing and
+       the blank PNG gets cached (see girlImg/boyImg above) */
+    return !!(squirrelDecoded && girlImg.complete && boyImg.complete &&
               girlImg.naturalWidth && boyImg.naturalWidth);
   }
   function fileFromCanvas(canvas, fileName){
@@ -5649,7 +5677,12 @@
   girlImg.addEventListener("load", function(){ scheduleRecordCache(true); });
   boyImg.addEventListener("load", function(){ scheduleRecordCache(true); });
   if (document.fonts && document.fonts.ready){
-    document.fonts.ready.then(function(){ scheduleRecordCache(true); });
+    document.fonts.ready.then(function(){
+      scheduleRecordCache(true);
+      /* same for the certificate: regenerate with the real font */
+      certFile = null; certKey = null;
+      if (!$("certDialog").hidden) prepareCertFile();
+    });
   }
   /* Warm the cache on pointerdown so even a tap right after typing a
      name or checking in finds a ready file at click time. */
@@ -6387,7 +6420,11 @@
     var gridX = (1080 - (7 * cellW + 6 * gapX)) / 2;
     var weekdayY = 748, gridY = 786;
     var gridBottom = gridY + calRows * cellH + (calRows - 1) * gapY;
-    var W = 1080, H = gridBottom + 240;
+    /* Tall enough below the grid that the praise line (+56) and the
+       "Yuki Lee・松鼠練琴打卡" footer (+136, 40px text) sit fully
+       inside the dashed border, whose bottom edge is at H-84.
+       At +240 the dashed line ran straight through the footer. */
+    var W = 1080, H = gridBottom + 280;
     var canvas = document.createElement("canvas");
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext("2d");
